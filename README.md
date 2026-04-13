@@ -36,6 +36,19 @@ Use **Vercel** for the frontend and **Railway** for the backend.
    - `CORS_ORIGINS` (e.g. `https://your-frontend-url.vercel.app`)
 5. Railway will detect Python and install dependencies from `backend/requirements.txt`.
 
+### Render alternative
+
+If you prefer a single provider, use **Render**:
+
+- Backend: create a **Web Service** with root directory `backend`
+- Start command: `gunicorn app:app`
+- Frontend: create a **Static Site** with root directory `frontend`
+- Build command: `npm run build`
+- Publish directory: `dist`
+- Set `VITE_API_URL` in Vercel to your Render backend URL plus `/api`
+
+If you choose Render, keep the backend environment variables the same as Railway.
+
 ### Notes
 
 - The backend currently uses SQLite by default, which is okay for demos but not ideal for production.

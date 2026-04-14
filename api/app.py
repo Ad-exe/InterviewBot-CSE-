@@ -1,104 +1,72 @@
-import psycopg2
+"""
+Vercel serverless entry point for InterviewBot AI backend.
+
+Adds the /backend directory to sys.path so we can import all the
+Flask blueprints, models, and services that already live there.
+"""
+import sys
 import os
-from flask import Flask, request, jsonify
 
-app = Flask(__name__)
+# ── Make the backend package importable ──────────────────────────────────────
+# Vercel runs this file from the /api directory, so we need to add /backend
+# to the path so that `from extensions import db` etc. all resolve correctly.
+backend_dir = os.path.join(os.path.dirname(__file__), "..", "backend")
+sys.path.insert(0, os.path.abspath(backend_dir))
 
-# Get DB URL from Vercel env
-DATABASE_URL = os.getenv("DATABASE_URL")
+# ── Imports ───────────────────────────────────────────────────────────────────
+from flask import Flask, jsonify
+from flask_cors import CORS
+from flask_jwt_extended import JWTManager
 
-# Connection function for serverless
-def get_connection():
-    return psycopg2.connect(DATABASE_URL)
+from extensions import db, jwt
+from config import Config
 
-# Create tables on startup (runs once per deployment)
-def create_tables():
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        
-        cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            id SERIAL PRIMARY KEY,
-            name TEXT,
-            email TEXT
-        );
+from routes.auth      import auth_bp
+from routes.interview import interview_bp
+from routes.questions import questions_bp
+from routes.coding    import coding_bp
+from routes.resume    import resume_bp
+from routes.admin     import admin_bp
 
-        CREATE TABLE IF NOT EXISTS interviews (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER,
-            question TEXT,
-            answer TEXT,
-            score INTEGER
-        );
-        """)
-        conn.commit()
-        cursor.close()
-        conn.close()
-        print("✅ Tables created/verified")
-    except Exception as e:
-        print(f"⚠️ Table creation error: {e}")
+# ── App factory ───────────────────────────────────────────────────────────────
+def create_app():
+    app = Flask(__name__)
+    app.config.from_object(Config)
 
-# Initialize tables on first run
-create_tables()
+    # Allow all origins (frontend lives on a different Vercel domain)
+    CORS(app, origins="*", supports_credentials=True)
 
-@app.route("/")
-def home():
-    return "Backend + DB Connected!"
+    db.init_app(app)
+    jwt.init_app(app)
 
-@app.route("/add-user", methods=["POST"])
-def add_user():
-    try:
-        data = request.json
-        name = data["name"]
-        email = data["email"]
-        
-        conn = get_connection()
-        cursor = conn.cursor()
-        
-        cursor.execute(
-            "INSERT INTO users (name, email) VALUES (%s, %s)",
-            (name, email)
-        )
-        conn.commit()
-        cursor.close()
-        conn.close()
-        
-        return jsonify({"message": "User added"})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 400
+    # Register blueprints — all mounted under /api so the frontend's
+    # api.js base URL of /api/* routes map correctly.
+    app.register_blueprint(auth_bp,      url_prefix="/api/auth")
+    app.register_blueprint(interview_bp, url_prefix="/api/interview")
+    app.register_blueprint(questions_bp, url_prefix="/api/questions")
+    app.register_blueprint(coding_bp,    url_prefix="/api/coding")
+    app.register_blueprint(resume_bp,    url_prefix="/api/resume")
+    app.register_blueprint(admin_bp,     url_prefix="/api/admin")
 
-@app.route("/add-interview", methods=["POST"])
-def add_interview():
-    try:
-        data = request.json
-        
-        conn = get_connection()
-        cursor = conn.cursor()
-        
-        cursor.execute(
-            "INSERT INTO interviews (user_id, question, answer, score) VALUES (%s, %s, %s, %s)",
-            (data["user_id"], data["question"], data["answer"], data["score"])
-        )
-        conn.commit()
-        cursor.close()
-        conn.close()
-        
-        return jsonify({"message": "Interview stored"})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 400
+    # Auto-create all tables on first request (works well in serverless)
+    with app.app_context():
+        try:
+            db.create_all()
+            print("✅ DB tables ready")
+        except Exception as e:
+            print(f"⚠️  DB init error: {e}")
 
-@app.route("/interviews", methods=["GET"])
-def get_interviews():
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        
-        cursor.execute("SELECT * FROM interviews")
-        data = cursor.fetchall()
-        cursor.close()
-        conn.close()
-        
-        return jsonify(data)
-    except Exception as e:
-        return jsonify({"error": str(e)}), 400
+    # ── Health check ──────────────────────────────────────────────────────────
+    @app.route("/")
+    def index():
+        return jsonify({"status": "ok", "message": "InterviewBot AI Backend"}), 200
+
+    @app.route("/api/health")
+    def health():
+        return jsonify({"status": "ok"}), 200
+
+    return app
+
+
+# Vercel looks for a module-level `app` object
+app = create_app()

@@ -1,2 +1,21 @@
+# Core Flask
 flask
+flask-cors
+flask-sqlalchemy
+flask-jwt-extended
+
+# Database
 psycopg2-binary
+
+# AI
+openai
+
+# Resume parsing
+pypdf2
+
+# PDF report generation
+reportlab
+
+# Utilities
+python-dotenv
+werkzeug
